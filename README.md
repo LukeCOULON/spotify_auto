@@ -17,17 +17,23 @@ Suivez ensuite les étapes d’installation ci-dessous pour votre système.
 
 ## Prérequis
 
-- Python 3.10 ou plus récent.
-- `psutil`, `pystray` et `Pillow`.
-- Sous Linux : `playerctl` et une session de bureau compatible MPRIS. Arch Linux, Debian et Ubuntu sont reconnus ; les dépendances système s’installent manuellement.
-- Sous Windows : les paquets `winrt-Windows.Foundation`, `winrt-Windows.Foundation.Collections` et `winrt-Windows.Media.Control`.
 - Spotify installé pour le compte utilisateur courant.
+- Pour l’exécutable Windows précompilé : aucun Python ni paquet du projet n’est nécessaire.
+- Pour lancer le code source : Python 3.10 ou plus récent, `psutil`, `pystray` et `Pillow`.
+- Sous Linux avec le code source : `playerctl` et une session de bureau compatible MPRIS. Arch Linux, Debian et Ubuntu sont reconnus ; les dépendances système s’installent manuellement.
+- Sous Windows avec le code source : `winrt-Windows.Foundation`, `winrt-Windows.Foundation.Collections` et `winrt-Windows.Media.Control`.
 
-Le programme **n’installe rien automatiquement** et n’exécute pas de commandes administrateur.
+Le programme n’installe rien automatiquement et n’exécute pas de commandes administrateur.
 
 ## Installation
 
-Créez un environnement virtuel dans le dossier du projet, puis installez les paquets Python adaptés à votre système :
+### Utiliser l’exécutable précompilé
+
+Téléchargez `SpotifySkipper.exe` depuis les fichiers du [dépôt GitHub](https://github.com/LukeCOULON/spotify_auto), puis lancez-le. Cette version Windows ne nécessite pas d’installer Python ni les dépendances du projet.
+
+### Lancer depuis le code source (optionnel)
+
+Si vous préférez utiliser le script Python, créez un environnement virtuel dans le dossier du projet et installez les paquets nécessaires :
 
 ```powershell
 python -m venv .venv
@@ -46,17 +52,6 @@ python spotify_auto.pyw
 ```
 
 Sur Linux Debian/Ubuntu, `playerctl` s’installe généralement avec `sudo apt install playerctl`; sur Arch/CachyOS, avec `sudo pacman -S playerctl`. Ces commandes sont à lancer manuellement.
-
-## Créer un exécutable Windows sans console
-
-Depuis Windows, installez les dépendances du projet ainsi que PyInstaller, puis lancez le constructeur :
-
-```powershell
-.venv\Scripts\python -m pip install pyinstaller
-.venv\Scripts\python exe.py
-```
-
-Le fichier `dist/SpotifySkipper.exe` est généré en mode `--windowed` (aucune fenêtre de commande). Le constructeur prend `spotify_auto.py` s’il existe, sinon utilise le script actuel `spotify_auto.pyw`. Il doit être exécuté sous Windows pour créer un exécutable Windows.
 
 ## Comportement
 

@@ -15,17 +15,21 @@ cd spotify_auto
 
 ## Requirements
 
-- Python 3.10 or later.
 - Spotify installed for the current user.
-- Python packages: `psutil`, `pystray`, and `Pillow`.
-- Linux: `playerctl` and a desktop session that supports MPRIS. Arch Linux, Debian, and Ubuntu are recognized. Install system packages manually.
-- Windows: `winrt-Windows.Foundation`, `winrt-Windows.Foundation.Collections`, and `winrt-Windows.Media.Control`.
+- The prebuilt Windows executable does not require Python or the project dependencies.
+- To run from source: Python 3.10 or later, `psutil`, `pystray`, and `Pillow`.
+- Linux source run: `playerctl` and a desktop session that supports MPRIS. Arch Linux, Debian, and Ubuntu are recognized. Install system packages manually.
+- Windows source run: `winrt-Windows.Foundation`, `winrt-Windows.Foundation.Collections`, and `winrt-Windows.Media.Control`.
 
 The application does not install packages or run administrator commands automatically.
 
-## Install and run on Windows
+## Windows: use the prebuilt executable
 
-In PowerShell, from the cloned repository folder:
+Download `SpotifySkipper.exe` from the [GitHub repository files](https://github.com/LukeCOULON/spotify_auto) and run it. The prebuilt Windows version does not require Python or the project dependencies to be installed.
+
+### Run from source (optional)
+
+If you prefer to run the Python source, open PowerShell in the cloned repository folder and run:
 
 ```powershell
 py -3 -m venv .venv
@@ -48,17 +52,6 @@ python spotify_auto.pyw
 ```
 
 For Debian or Ubuntu, install it with `sudo apt install playerctl`. On Arch or CachyOS, use `sudo pacman -S playerctl`. These are manual system package installation steps.
-
-## Build a Windows executable without a console window
-
-Run these commands from the repository folder in PowerShell:
-
-```powershell
-.venv\Scripts\python.exe -m pip install pyinstaller
-.venv\Scripts\python.exe exe.py
-```
-
-The builder creates `dist/SpotifySkipper.exe` with PyInstaller’s `--windowed` option. Run the builder on Windows to produce a Windows executable. It uses `spotify_auto.py` if present, otherwise the current `spotify_auto.pyw` entry point.
 
 ## Behavior and logs
 
