@@ -8,7 +8,7 @@
 ===========================================================
 
 Fonctions :
-- Installation manuelle des dépendances système et Python
+- Installation Linux via linux_setup.py
 - Détection et journalisation des erreurs
 - Détection du vrai processus principal Spotify
 - Fermeture des instances Spotify supplémentaires
@@ -29,6 +29,7 @@ import shutil
 import importlib.util
 import logging
 import threading
+import re
 from pathlib import Path
 
 from spotify_skipper_core import is_possible_ad as detect_possible_ad, is_real_spotify_process
@@ -39,6 +40,7 @@ from spotify_skipper_core import is_possible_ad as detect_possible_ad, is_real_s
 # =========================================================
 
 APP_NAME = "Auto Spotify"
+BRAND = "spotify_auto by coulon luke"
 
 CHECK_INTERVAL = 0.5
 AD_CONFIRMATION_TIME = 4.0
@@ -64,12 +66,16 @@ spotify_player = None
 
 ad_since = None
 last_ad_action = 0
+missing_metadata_since = None
+last_metadata_restart = 0.0
+METADATA_RESTART_COOLDOWN = 45.0
 
 tray_icon = None
 monitor_thread = None
 tray_thread = None
 action_lock = threading.RLock()
 stop_event = threading.Event()
+hud_last_frame = None
 
 
 # =========================================================
@@ -78,6 +84,39 @@ stop_event = threading.Event()
 
 def log(message, level=logging.INFO):
     logging.log(level, message)
+
+
+def terminal_hud():
+    """Show a compact live dashboard when launched in an interactive terminal."""
+    global hud_last_frame
+    if not sys.stdout.isatty():
+        return
+    status = get_status()
+    title, artist, _ = get_metadata()
+    clean = lambda value: re.sub(r"[\x00-\x1f\x7f-\x9f]", "", str(value or ""))[:45]
+    state = {"playing": "EN LECTURE", "paused": "EN PAUSE"}.get(status, "EN ATTENTE")
+    track = clean(title) or "Aucun titre disponible"
+    artist = clean(artist) or "Artiste inconnu"
+    frame = (state, track, artist, spotify_pid, bool(spotify_player))
+    if frame == hud_last_frame:
+        return
+    hud_last_frame = frame
+    if "NO_COLOR" in os.environ:
+        green = blue = dim = reset = ""
+    else:
+        green, blue, dim, reset = "\033[38;5;48m", "\033[38;5;39m", "\033[2m", "\033[0m"
+    lines = [
+        f"{green}╭────────────────────────────────────────────────────────────╮{reset}",
+        f"{green}│{reset}  ●  {BRAND:<55}{green}│{reset}",
+        f"{green}├────────────────────────────────────────────────────────────┤{reset}",
+        f"{green}│{reset}  ÉTAT       {blue}{state:<46}{reset}{green}│{reset}",
+        f"{green}│{reset}  MORCEAU    {track:<46}{green}│{reset}",
+        f"{green}│{reset}  ARTISTE    {artist:<46}{green}│{reset}",
+        f"{green}│{reset}  SPOTIFY    {str(spotify_pid or 'non détecté'):<46}{green}│{reset}",
+        f"{green}╰────────────────────────────────────────────────────────────╯{reset}",
+        f"{dim}  Commandes : icône système  •  Quitter : Ctrl+C{reset}",
+    ]
+    print("\033[2J\033[H" + "\n".join(lines), flush=True)
 
 
 def configure_logging():
@@ -245,7 +284,8 @@ def load_tray_modules():
 
         return pystray, Image, ImageDraw
 
-    except ImportError:
+    except Exception as exc:
+        log(f"Icône système indisponible: {exc}", logging.WARNING)
         return None, None, None
 
 
@@ -898,10 +938,51 @@ def is_possible_ad(status, title, artist, album, track_uri=""):
     return detect_possible_ad(status, title, artist, album, track_uri)
 
 
+def metadata_unavailable(value, kind):
+    """Detect absent/unavailable metadata without confusing ordinary titles."""
+    normalized = " ".join(str(value or "").casefold().split())
+    return normalized in {
+        "", "unknown", "unavailable", "not available", "n/a", "none",
+        "indisponible", "inconnu", "inconnue",
+        f"{kind} indisponible", f"{kind} inconnu", f"{kind} inconnue",
+        f"unknown {('artist' if kind == 'artiste' else 'album')}",
+        f"{('artist' if kind == 'artiste' else 'album')} unavailable",
+    }
+
+
+def check_missing_metadata(status, title, artist, album):
+    """Restart only after persistent missing metadata, with a cooldown."""
+    global missing_metadata_since, last_metadata_restart, last_ad_action
+    now = time.monotonic()
+    if status != "playing" or not str(title or "").strip():
+        missing_metadata_since = None
+        return False
+    if not (metadata_unavailable(artist, "artiste") or metadata_unavailable(album, "album")):
+        missing_metadata_since = None
+        return False
+    if missing_metadata_since is None:
+        missing_metadata_since = now
+        return False
+    if now - missing_metadata_since < AD_CONFIRMATION_TIME:
+        return False
+    if now - last_metadata_restart < METADATA_RESTART_COOLDOWN:
+        return False
+    last_metadata_restart = now
+    missing_metadata_since = None
+    log("Artiste ou album indisponible depuis 4 s : redémarrage de Spotify.")
+    restart_spotify()
+    last_ad_action = time.time()
+    return True
+
+
 def check_for_ad():
     global ad_since, last_ad_action
     status = get_status()
     title, artist, album = get_metadata()
+
+    if check_missing_metadata(status, title, artist, album):
+        ad_since = None
+        return True
 
     if not is_possible_ad(status, title, artist, album, get_track_uri()):
         ad_since = None
@@ -967,19 +1048,27 @@ def create_tray_image():
     if not pystray:
         return None
 
-    image = Image.new("RGB", (64, 64), "black")
+    image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
-
-    draw.ellipse((8, 8, 56, 56), fill="white")
-    draw.rectangle((28, 15, 36, 42), fill="black")
-    draw.polygon([(36, 18), (49, 24), (36, 30)], fill="black")
+    draw.ellipse((3, 3, 61, 61), fill="#1ed760", outline="#0d6330", width=2)
+    for box, width in [((14, 19, 51, 35), 4), ((17, 29, 49, 43), 4), ((20, 39, 46, 50), 3)]:
+        draw.arc(box, 195, 335, fill="#102318", width=width)
 
     return image
 
 
-def tray_status(icon, item):
+def tray_status_label(item):
     status = get_status()
-    return f"Spotify : {status or 'indisponible'}"
+    return {"playing": "●  En lecture", "paused": "Ⅱ  En pause"}.get(status, "○  Spotify indisponible")
+
+
+def tray_track_label(item):
+    title, artist, _ = get_metadata()
+    if not title:
+        return "Aucun morceau affiché"
+    name = f"{artist} — {title}" if artist else title
+    name = re.sub(r"[\x00-\x1f\x7f-\x9f]", "", name)
+    return name[:57] + "…" if len(name) > 58 else name
 
 
 def tray_play(icon, item):
@@ -1021,17 +1110,19 @@ def start_tray():
         return
 
     menu = pystray.Menu(
-        pystray.MenuItem("Spotify : statut", tray_status, enabled=False),
+        pystray.MenuItem("spotify_auto  •  coulon luke", None, enabled=False),
+        pystray.MenuItem(tray_status_label, None, enabled=False),
+        pystray.MenuItem(tray_track_label, None, enabled=False),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Lecture", tray_play),
-        pystray.MenuItem("Pause", tray_pause),
-        pystray.MenuItem("Suivant", tray_next),
-        pystray.MenuItem("Redémarrer Spotify", tray_restart),
+        pystray.MenuItem("▶  Lecture", tray_play),
+        pystray.MenuItem("Ⅱ  Pause", tray_pause),
+        pystray.MenuItem("⏭  Morceau suivant", tray_next),
+        pystray.MenuItem("↻  Redémarrer Spotify", tray_restart),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Quitter", tray_quit),
+        pystray.MenuItem("✕  Quitter spotify_auto", tray_quit),
     )
 
-    tray_icon = pystray.Icon(APP_NAME, image, APP_NAME, menu)
+    tray_icon = pystray.Icon(APP_NAME, image, BRAND, menu)
     try:
         tray_icon.run()
     except Exception as exc:
@@ -1132,8 +1223,14 @@ def main():
     monitor_thread.start()
 
     try:
-        while running and not stop_event.wait(0.5):
-            pass
+        while running and not stop_event.is_set():
+            try:
+                terminal_hud()
+                if tray_icon is not None:
+                    tray_icon.update_menu()
+            except Exception as exc:
+                log(f"Affichage du HUD impossible: {exc}", logging.WARNING)
+            stop_event.wait(2)
     except KeyboardInterrupt:
         pass
     finally:
@@ -1152,4 +1249,15 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if sys.platform.startswith("linux"):
+        from instance_control import acquire_instance
+
+        instance_lock = acquire_instance()
+        if instance_lock is None:
+            sys.exit(0)
+        try:
+            sys.exit(main())
+        finally:
+            instance_lock.close()
+    else:
+        sys.exit(main())
