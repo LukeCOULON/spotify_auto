@@ -1249,15 +1249,14 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.platform.startswith("linux"):
-        from instance_control import acquire_instance
+    from instance_control import acquire_instance
 
-        instance_lock = acquire_instance()
-        if instance_lock is None:
-            sys.exit(0)
-        try:
-            sys.exit(main())
-        finally:
-            instance_lock.close()
-    else:
+    instance_lock = acquire_instance()
+
+    if instance_lock is None:
+        sys.exit(0)
+
+    try:
         sys.exit(main())
+    finally:
+        instance_lock.release()

@@ -1,3 +1,4 @@
 psutil>=5.9
+filelock>=3.12
 pystray>=0.19
 Pillow>=9
