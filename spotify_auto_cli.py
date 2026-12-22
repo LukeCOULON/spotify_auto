@@ -12,6 +12,7 @@ import time
 
 from instance_control import APP_SCRIPT, running_pid
 from spotify_auto_config import DEFAULTS, DESCRIPTIONS, coerce_value, load_config, save_config
+from spotify_updater import auto_update, check_available, update_now, update_status
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -75,16 +76,34 @@ def main():
     parser.add_argument(
         "action",
         nargs="?",
-        choices=("start", "stop", "status", "config"),
+        choices=("start", "stop", "status", "config", "update"),
         default="start"
     )
     parser.add_argument("config_key", nargs="?")
     parser.add_argument("config_value", nargs="?")
     parser.add_argument("--set", nargs=2, metavar=("KEY", "VALUE"))
     parser.add_argument("--reset", nargs="?", const="*", metavar="KEY")
+    parser.add_argument("--check", action="store_true", help="Vérifier les mises à jour sans les installer")
 
     args = parser.parse_args()
     action = args.action
+
+    if action == "update":
+        if args.check:
+            available, message = check_available()
+            print(message)
+            return 0 if available or message in ("Le code est à jour.",) else 1
+        updated, message = update_now()
+        print(message)
+        status, _ = update_status()
+        return 0 if updated or status == "à jour" else 1
+
+    if action == "start":
+        updated, message = auto_update()
+        if updated:
+            print(message)
+        elif "désactivée" not in message and "à jour" not in message:
+            print(message)
 
     if action == "config":
         if args.reset:
@@ -175,6 +194,10 @@ def main():
         if os.name == "nt" else 0
     )
 
+    environment = os.environ.copy()
+    if updated:
+        environment["SPOTIFY_AUTO_UPDATE_RESTART"] = "1"
+
     subprocess.Popen(
         [str(PYTHON), str(APP_SCRIPT)],
         cwd=PROJECT_DIR,
@@ -182,7 +205,8 @@ def main():
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
-        creationflags=creation_flags
+        creationflags=creation_flags,
+        env=environment,
     )
 
     print("Démarrage de spotify_auto demandé.")

@@ -34,6 +34,7 @@ from pathlib import Path
 
 from spotify_skipper_core import is_possible_ad as detect_possible_ad, is_real_spotify_process
 from spotify_auto_config import load_config
+from spotify_updater import auto_update
 
 
 # =========================================================
@@ -1265,6 +1266,23 @@ if __name__ == "__main__":
         sys.exit(0)
 
     try:
+        if not os.environ.get("SPOTIFY_AUTO_UPDATE_RESTART"):
+            updated, update_message = auto_update()
+            if updated:
+                log(update_message)
+                environment = os.environ.copy()
+                environment["SPOTIFY_AUTO_UPDATE_RESTART"] = "1"
+                subprocess.Popen(
+                    [sys.executable, str(Path(__file__).resolve())],
+                    cwd=str(Path(__file__).resolve().parent),
+                    env=environment,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                sys.exit(0)
         sys.exit(main())
     finally:
         instance_lock.release()

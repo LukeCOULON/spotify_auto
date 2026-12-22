@@ -62,6 +62,21 @@ spotify_auto config --reset ad_confirmation_time
 `ad_confirmation_time` contrôle notamment combien de secondes une publicité doit être
 confirmée avant que Spotify Auto n'envoie l'action prévue.
 
+## Mise à jour
+
+Le programme peut récupérer les mises à jour depuis la branche suivie du dépôt GitHub
+et les appliquer en avance rapide :
+
+```bash
+spotify_auto update --check
+spotify_auto update
+```
+
+La vérification automatique est activée par défaut et peut être désactivée depuis
+`spotify_auto config` (`auto_update`). Une mise à jour n'est pas appliquée lorsqu'il
+existe des modifications locales suivies, lorsque l'historique local a divergé ou
+lorsque GitHub est inaccessible.
+
 La commande est installée dans `~/.local/bin`. Ce répertoire doit être présent dans votre `PATH`.
 
 Le raccourci est enregistré dans `~/.local/share/applications/spotify-auto.desktop` (ou sous `$XDG_DATA_HOME/applications`) et le démarrage automatique dans `~/.config/autostart/spotify-auto.desktop` (ou sous `$XDG_CONFIG_HOME/autostart`).

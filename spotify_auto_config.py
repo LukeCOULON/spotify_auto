@@ -12,6 +12,7 @@ DEFAULTS = {
     "launch_retries": 3,
     "launch_wait": 2.0,
     "metadata_restart_cooldown": 45.0,
+    "auto_update": True,
 }
 
 DESCRIPTIONS = {
@@ -21,6 +22,7 @@ DESCRIPTIONS = {
     "launch_retries": "Nombre de tentatives de lancement",
     "launch_wait": "Attente entre les tentatives de lancement (secondes)",
     "metadata_restart_cooldown": "Délai minimum entre deux redémarrages pour métadonnées absentes (secondes)",
+    "auto_update": "Mise à jour automatique depuis GitHub",
 }
 
 
@@ -58,6 +60,15 @@ def save_config(config: dict) -> None:
 def coerce_value(key: str, value):
     if key not in DEFAULTS:
         raise ValueError(f"Paramètre inconnu : {key}")
+    if isinstance(DEFAULTS[key], bool):
+        if isinstance(value, bool):
+            return value
+        normalized = str(value).strip().lower()
+        if normalized in ("1", "oui", "o", "true", "vrai", "y", "yes", "on"):
+            return True
+        if normalized in ("0", "non", "n", "false", "faux", "off"):
+            return False
+        raise ValueError(f"La valeur de {key} doit être oui/non.")
     if isinstance(DEFAULTS[key], int) and not isinstance(value, bool):
         try:
             converted = int(value)
