@@ -45,6 +45,23 @@ spotify_auto status
 spotify_auto stop
 ```
 
+To show or change configurable settings:
+
+```bash
+spotify_auto config
+```
+
+Without additional arguments, `config` opens an interactive terminal menu. To
+change a setting directly from a script or the command line:
+
+```bash
+spotify_auto config ad_confirmation_time 6
+spotify_auto config --reset ad_confirmation_time
+```
+
+`ad_confirmation_time` controls how many seconds an advertisement must be
+confirmed before Spotify Auto sends its configured action.
+
 The command is installed in `~/.local/bin`, which must be in your `PATH`.
 
 The application shortcut is stored in `~/.local/share/applications/spotify-auto.desktop` (or under `$XDG_DATA_HOME/applications`). Autostart is stored in `~/.config/autostart/spotify-auto.desktop` (or under `$XDG_CONFIG_HOME/autostart`).

@@ -11,6 +11,7 @@ import sys
 import time
 
 from instance_control import APP_SCRIPT, running_pid
+from spotify_auto_config import DEFAULTS, DESCRIPTIONS, coerce_value, load_config, save_config
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -23,6 +24,49 @@ else:
     PYTHON = PROJECT_DIR / ".venv/bin/python"
 
 
+def config_menu() -> int:
+    keys = list(DEFAULTS)
+    try:
+        while True:
+            config = load_config()
+            print("\nConfiguration spotify_auto")
+            print("=" * 28)
+            for index, key in enumerate(keys, 1):
+                print(f"  {index}. {DESCRIPTIONS[key]} : {config[key]}  [{key}]")
+            print("  R. Réinitialiser tous les paramètres")
+            print("  0. Quitter")
+
+            choice = input("\nVotre choix : ").strip().lower()
+            if choice in ("0", "q", "quitter"):
+                return 0
+            if choice == "r":
+                confirmation = input("Réinitialiser tous les paramètres ? [o/N] ").strip().lower()
+                if confirmation == "o":
+                    save_config(dict(DEFAULTS))
+                    print("Tous les paramètres ont été réinitialisés.")
+                continue
+            if not choice.isdigit() or not 1 <= int(choice) <= len(keys):
+                print("Choix invalide.")
+                continue
+
+            key = keys[int(choice) - 1]
+            config = load_config()
+            value = input(f"{DESCRIPTIONS[key]} [{config[key]}] : ").strip()
+            if not value:
+                continue
+            try:
+                converted = coerce_value(key, value)
+            except ValueError as exc:
+                print(f"Erreur : {exc}")
+                continue
+            config[key] = converted
+            save_config(config)
+            print(f"{key} = {converted}")
+    except (KeyboardInterrupt, EOFError):
+        print("\nMenu fermé.")
+        return 0
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Contrôle spotify_auto."
@@ -31,11 +75,50 @@ def main():
     parser.add_argument(
         "action",
         nargs="?",
-        choices=("start", "stop", "status"),
+        choices=("start", "stop", "status", "config"),
         default="start"
     )
+    parser.add_argument("config_key", nargs="?")
+    parser.add_argument("config_value", nargs="?")
+    parser.add_argument("--set", nargs=2, metavar=("KEY", "VALUE"))
+    parser.add_argument("--reset", nargs="?", const="*", metavar="KEY")
 
-    action = parser.parse_args().action
+    args = parser.parse_args()
+    action = args.action
+
+    if action == "config":
+        if args.reset:
+            config = load_config()
+            keys = list(DEFAULTS) if args.reset == "*" else [args.reset]
+            for key in keys:
+                if key not in DEFAULTS:
+                    parser.error(f"Paramètre inconnu : {key}")
+                config[key] = DEFAULTS[key]
+            save_config(config)
+            print("Configuration réinitialisée." if args.reset == "*" else f"{args.reset} réinitialisé.")
+            return 0
+
+        set_pair = args.set
+        key = set_pair[0] if set_pair else args.config_key
+        value = set_pair[1] if set_pair else args.config_value
+        if key is not None:
+            if key not in DEFAULTS:
+                parser.error(f"Paramètre inconnu : {key}")
+            if value is None:
+                value = input(f"{DESCRIPTIONS[key]} [{load_config()[key]}] : ").strip()
+                if not value:
+                    return 0
+            try:
+                converted = coerce_value(key, value)
+            except ValueError as exc:
+                parser.error(str(exc))
+            config = load_config()
+            config[key] = converted
+            save_config(config)
+            print(f"{key} = {converted}")
+            return 0
+
+        return config_menu()
 
     pid = running_pid()
 

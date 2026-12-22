@@ -45,6 +45,23 @@ spotify_auto status
 spotify_auto stop
 ```
 
+Pour afficher ou modifier les paramètres configurables :
+
+```bash
+spotify_auto config
+```
+
+Sans autre argument, `config` ouvre un menu interactif dans le terminal. Pour une
+modification directe depuis un script ou la ligne de commande :
+
+```bash
+spotify_auto config ad_confirmation_time 6
+spotify_auto config --reset ad_confirmation_time
+```
+
+`ad_confirmation_time` contrôle notamment combien de secondes une publicité doit être
+confirmée avant que Spotify Auto n'envoie l'action prévue.
+
 La commande est installée dans `~/.local/bin`. Ce répertoire doit être présent dans votre `PATH`.
 
 Le raccourci est enregistré dans `~/.local/share/applications/spotify-auto.desktop` (ou sous `$XDG_DATA_HOME/applications`) et le démarrage automatique dans `~/.config/autostart/spotify-auto.desktop` (ou sous `$XDG_CONFIG_HOME/autostart`).

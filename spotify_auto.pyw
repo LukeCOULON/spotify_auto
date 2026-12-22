@@ -33,6 +33,7 @@ import re
 from pathlib import Path
 
 from spotify_skipper_core import is_possible_ad as detect_possible_ad, is_real_spotify_process
+from spotify_auto_config import load_config
 
 
 # =========================================================
@@ -55,6 +56,14 @@ if os.name == "nt":
 else:
     APP_DIR = Path.home() / ".local" / "share" / "auto-spotify"
 
+runtime_config = load_config()
+CHECK_INTERVAL = float(runtime_config["check_interval"])
+AD_CONFIRMATION_TIME = float(runtime_config["ad_confirmation_time"])
+PLAYER_TIMEOUT = float(runtime_config["player_timeout"])
+LAUNCH_RETRIES = int(runtime_config["launch_retries"])
+LAUNCH_WAIT = float(runtime_config["launch_wait"])
+METADATA_RESTART_COOLDOWN = float(runtime_config["metadata_restart_cooldown"])
+
 # =========================================================
 # ÉTAT GLOBAL
 # =========================================================
@@ -68,7 +77,6 @@ ad_since = None
 last_ad_action = 0
 missing_metadata_since = None
 last_metadata_restart = 0.0
-METADATA_RESTART_COOLDOWN = 45.0
 
 tray_icon = None
 monitor_thread = None
