@@ -3,9 +3,11 @@
 
 import os
 from pathlib import Path
+import queue
 import shutil
 import subprocess
 import sys
+import threading
 import venv
 
 from error_log import append_error, error_log_path
@@ -24,6 +26,7 @@ else:
     DATA_DIR = Path.home() / ".local" / "share" / "auto-spotify"
 LOG_FILE = DATA_DIR / "auto_spotify.log"
 ERROR_LOG_FILE = error_log_path()
+WINDOWS_NO_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def log_uncaught_exception(exception_type, exception, traceback_object):
@@ -47,6 +50,7 @@ def venv_dependencies_missing():
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         check=False,
+        creationflags=WINDOWS_NO_CONSOLE,
     )
     return result.returncode != 0
 
@@ -74,7 +78,11 @@ def install_venv_dependencies():
             str(BASE_DIR / "requirements-linux.txt"),
         ]
     try:
-        subprocess.run(command, check=True)
+        subprocess.run(
+            command,
+            check=True,
+            creationflags=WINDOWS_NO_CONSOLE,
+        )
     except (OSError, subprocess.CalledProcessError) as exc:
         append_error("Impossible d'installer les dépendances du .venv", exc)
         raise SystemExit(f"Impossible d'installer les dépendances du .venv : {exc}") from exc
@@ -171,6 +179,8 @@ class SpotifyApp(ctk.CTk):
         self.entries = {}
         self._last_status_error = None
         self._last_launch_status_error = None
+        self._cli_command_running = False
+        self._cli_result_queue = queue.Queue()
         self.create_layout()
         self.show_page("dashboard")
 
@@ -550,47 +560,94 @@ class SpotifyApp(ctk.CTk):
         self.launch_output.insert("end", text or f"Commande terminée (code {result.returncode}).")
         self.launch_output.configure(state="disabled")
 
-    def run_launch_command(self, command):
-        try:
-            result = subprocess.run(
-                [str(PYTHON), str(BASE_DIR / "cli.py"), command],
-                cwd=BASE_DIR,
-                capture_output=True,
-                text=True,
-                timeout=30,
+    def _run_cli_async(self, action, *arguments, timeout, callback):
+        if self._cli_command_running:
+            self.show_dialog(
+                "Opération en cours",
+                "Veuillez attendre la fin de la commande en cours.",
             )
-            self.set_launch_output(result)
-            if result.returncode != 0:
+            return
+
+        self._cli_command_running = True
+
+        def run_command():
+            try:
+                result = subprocess.run(
+                    [str(PYTHON), str(BASE_DIR / "cli.py"), action, *arguments],
+                    cwd=BASE_DIR,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    creationflags=WINDOWS_NO_CONSOLE,
+                )
+            except (OSError, subprocess.SubprocessError, UnicodeError) as error:
+                self._cli_result_queue.put((callback, None, error))
+            else:
+                self._cli_result_queue.put((callback, result, None))
+
+        worker = threading.Thread(
+            target=run_command,
+            name="spotify-auto-gui-command",
+            daemon=True,
+        )
+        try:
+            worker.start()
+        except RuntimeError as error:
+            self._cli_command_running = False
+            callback(None, error)
+            return
+        self.after(100, self._deliver_cli_result)
+
+    def _deliver_cli_result(self):
+        try:
+            callback, result, error = self._cli_result_queue.get_nowait()
+        except queue.Empty:
+            self.after(100, self._deliver_cli_result)
+            return
+
+        self._cli_command_running = False
+        callback(result, error)
+
+    def run_launch_command(self, command):
+        def on_complete(result, error):
+            if error is not None:
                 self.show_dialog(
                     "Erreur",
-                    result.stderr or result.stdout or "La commande a échoué.",
+                    str(error),
                     error=True,
+                    exception=error,
                 )
-        except Exception as error:
-            self.show_dialog("Erreur", str(error), error=True, exception=error)
-        finally:
+            else:
+                self.set_launch_output(result)
+                if result.returncode != 0:
+                    self.show_dialog(
+                        "Erreur",
+                        result.stderr or result.stdout or "La commande a échoué.",
+                        error=True,
+                    )
             self.after(500, self.refresh_launch_status)
 
+        self._run_cli_async(command, timeout=30, callback=on_complete)
+
     def restart_launch_instance(self):
-        try:
-            result = subprocess.run(
-                [str(PYTHON), str(BASE_DIR / "cli.py"), "stop"],
-                cwd=BASE_DIR,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            if result.returncode != 0:
+        def on_stopped(result, error):
+            if error is not None:
+                self.show_dialog(
+                    "Erreur",
+                    str(error),
+                    error=True,
+                    exception=error,
+                )
+            elif result.returncode != 0:
                 self.show_dialog(
                     "Erreur",
                     result.stderr or result.stdout or "Impossible d'arrêter le compagnon.",
                     error=True,
                 )
-                return
-        except Exception as error:
-            self.show_dialog("Erreur", str(error), error=True, exception=error)
-            return
-        self.after(1000, lambda: self.run_launch_command("start"))
+            else:
+                self.after(1000, lambda: self.run_launch_command("start"))
+
+        self._run_cli_async("stop", timeout=30, callback=on_stopped)
 
     def create_header(self, title, subtitle):
         header = ctk.CTkFrame(self.content, fg_color="transparent")
@@ -693,12 +750,15 @@ class SpotifyApp(ctk.CTk):
         self.after(2000, self.refresh_status)
 
     def run_command(self, command):
-        try:
-            result = subprocess.run(
-                [str(PYTHON), str(BASE_DIR / "cli.py"), command],
-                cwd=BASE_DIR, capture_output=True, text=True, timeout=30,
-            )
-            if result.returncode != 0:
+        def on_complete(result, error):
+            if error is not None:
+                self.show_dialog(
+                    "Erreur",
+                    str(error),
+                    error=True,
+                    exception=error,
+                )
+            elif result.returncode != 0:
                 self.show_dialog(
                     "Erreur",
                     result.stderr or result.stdout or "La commande a échoué.",
@@ -706,25 +766,28 @@ class SpotifyApp(ctk.CTk):
                 )
             else:
                 self.after(500, self.refresh_status)
-        except Exception as error:
-            self.show_dialog("Erreur", str(error), error=True, exception=error)
+
+        self._run_cli_async(command, timeout=30, callback=on_complete)
 
     def restart_instance(self):
-        try:
-            result = subprocess.run(
-                [str(PYTHON), str(BASE_DIR / "cli.py"), "stop"],
-                cwd=BASE_DIR, capture_output=True, text=True, timeout=30,
-            )
-            if result.returncode != 0:
+        def on_stopped(result, error):
+            if error is not None:
+                self.show_dialog(
+                    "Erreur",
+                    str(error),
+                    error=True,
+                    exception=error,
+                )
+            elif result.returncode != 0:
                 self.show_dialog(
                     "Erreur",
                     result.stderr or result.stdout or "Impossible d'arrêter le compagnon.",
                     error=True,
                 )
-                return
-            self.after(1000, lambda: self.run_command("start"))
-        except Exception as error:
-            self.show_dialog("Erreur", str(error), error=True, exception=error)
+            else:
+                self.after(1000, lambda: self.run_command("start"))
+
+        self._run_cli_async("stop", timeout=30, callback=on_stopped)
 
     def create_settings_section(self, parent, title):
         section = self.create_card(parent)
@@ -891,15 +954,16 @@ class SpotifyApp(ctk.CTk):
         ).pack(anchor="w", padx=5, pady=5)
 
     def run_settings_command(self, action, *arguments):
-        try:
-            result = subprocess.run(
-                [str(PYTHON), str(BASE_DIR / "cli.py"), action, *arguments],
-                cwd=BASE_DIR,
-                capture_output=True,
-                text=True,
-                timeout=180,
-                check=False,
-            )
+        def on_complete(result, error):
+            if error is not None:
+                self.show_dialog(
+                    "Erreur",
+                    str(error),
+                    error=True,
+                    exception=error,
+                )
+                return
+
             output = (result.stdout or result.stderr or "").strip()
             if result.returncode != 0:
                 self.show_dialog(
@@ -916,13 +980,13 @@ class SpotifyApp(ctk.CTk):
                 "Commande terminée",
                 output or f"La commande « {action} » a réussi.",
             )
-        except Exception as error:
-            self.show_dialog(
-                "Erreur",
-                str(error),
-                error=True,
-                exception=error,
-            )
+
+        self._run_cli_async(
+            action,
+            *arguments,
+            timeout=180,
+            callback=on_complete,
+        )
 
     def open_project_folder(self):
         try:

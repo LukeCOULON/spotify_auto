@@ -133,6 +133,9 @@ tray_thread = None
 action_lock = threading.RLock()
 stop_event = threading.Event()
 hud_last_frame = None
+# Keep WinRT session objects within their calling thread and one poll interval.
+WINDOWS_SESSION_CACHE_TTL = 0.5
+windows_session_cache = threading.local()
 
 
 # =========================================================
@@ -206,6 +209,7 @@ def run_command(
             capture_output=capture_output,
             check=check,
             timeout=timeout,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except Exception as exc:
         log(f"Échec de la commande {command!r}: {exc}", logging.WARNING)
@@ -759,6 +763,12 @@ def _windows_media_manager():
         return None
 
 
+def _invalidate_windows_session(session):
+    if getattr(windows_session_cache, "session", None) is session:
+        windows_session_cache.checked_at = None
+        windows_session_cache.session = None
+
+
 def _windows_async(operation):
     if hasattr(operation, "get"):
         return operation.get()
@@ -768,34 +778,48 @@ def _windows_async(operation):
 
 
 def windows_get_session():
+    now = time.monotonic()
+    checked_at = getattr(windows_session_cache, "checked_at", None)
+    if checked_at is not None and now - checked_at < WINDOWS_SESSION_CACHE_TTL:
+        return windows_session_cache.session
+
     manager_class = _windows_media_manager()
     if manager_class is None:
+        windows_session_cache.checked_at = now
+        windows_session_cache.session = None
         return None
 
+    session = None
     try:
         manager = _windows_async(manager_class.request_async())
         sessions = manager.get_sessions()
 
-        for session in sessions:
+        for candidate in sessions:
             try:
-                source = session.source_app_user_model_id or ""
+                source = candidate.source_app_user_model_id or ""
                 if "spotify" in source.lower():
-                    return session
+                    session = candidate
+                    break
             except Exception:
                 continue
 
-        current = manager.get_current_session()
+        if session is None:
+            current = manager.get_current_session()
+        else:
+            current = None
         if current:
             try:
                 source = current.source_app_user_model_id or ""
                 if "spotify" in source.lower():
-                    return current
+                    session = current
             except Exception:
                 pass
     except Exception:
         pass
 
-    return None
+    windows_session_cache.checked_at = now
+    windows_session_cache.session = session
+    return session
 
 
 def get_player_list():
@@ -878,6 +902,7 @@ def playerctl_command(arguments):
                 album = getattr(props, "album_title", "") or ""
                 return f"{title}|{artist}|{album}"
         except Exception:
+            _invalidate_windows_session(session)
             return None
 
         return None
@@ -986,6 +1011,7 @@ def get_track_uri():
             props = _windows_async(session.try_get_media_properties_async())
             return str(getattr(props, "track_id", "") or "")
         except Exception as exc:
+            _invalidate_windows_session(session)
             log(f"Lecture de l'identifiant média Windows impossible: {exc}", logging.DEBUG)
             return ""
     result = playerctl_command(["metadata", "--format", "{{mpris:trackid}}|{{xesam:url}}"])
@@ -1071,13 +1097,13 @@ def check_for_ad():
 
 def monitor_instances():
     with action_lock:
-        return _monitor_instances_locked()
+        instances = get_spotify_main_processes()
+        _monitor_instances_locked(instances)
+        return instances
 
 
-def _monitor_instances_locked():
+def _monitor_instances_locked(instances):
     global spotify_pid
-
-    instances = get_spotify_main_processes()
 
     if not instances:
         if spotify_pid is not None:
@@ -1225,14 +1251,11 @@ def monitor_loop():
                     spotify_player = player
                 last_player_check = now
 
-            monitor_instances()
-
-            instances = get_spotify_main_processes()
+            instances = monitor_instances()
 
             if not instances:
                 if spotify_pid is None:
-                    if launch_spotify():
-                        wait_for_mpris()
+                    launch_spotify()
 
             check_for_ad()
             stop_event.wait(CHECK_INTERVAL)
@@ -1286,8 +1309,6 @@ def main():
     else:
         with action_lock:
             _launch_spotify_locked()
-    wait_for_mpris(timeout=PLAYER_TIMEOUT)
-
     if python_module_available("pystray"):
         tray_thread = threading.Thread(target=start_tray, name="spotify-tray", daemon=False)
         tray_thread.start()
@@ -1371,19 +1392,14 @@ def running_pid():
             return None
 
         if os.name == "nt":
-            result = subprocess.run(
-                [
-                    "powershell",
-                    "-NoProfile",
-                    "-Command",
-                    f"(Get-CimInstance Win32_Process -Filter 'ProcessId = {pid}').CommandLine"
-                ],
-                capture_output=True,
-                text=True,
-                timeout=5
-            )
+            import psutil
 
-            if str(APP_SCRIPT).lower() in result.stdout.lower():
+            try:
+                command_line = " ".join(psutil.Process(pid).cmdline())
+            except psutil.Error:
+                return None
+
+            if str(APP_SCRIPT).lower() in command_line.lower():
                 return pid
 
         else:

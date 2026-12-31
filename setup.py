@@ -386,6 +386,7 @@ $shortcut.Save()
         env=env,
         check=True,
         stdout=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
 
 

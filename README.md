@@ -199,7 +199,7 @@ Le menu nécessite `psutil`, installé automatiquement par les installateurs ci-
 - Quitter le compagnon ne ferme pas Spotify.
 - Le statut et les informations du morceau dépendent des métadonnées fournies par Spotify.
 - Sous Linux, le contrôle média utilise MPRIS via `playerctl`.
-- Sous Windows, le contrôle média utilise Windows Media Session via WinRT.
+- Sous Windows, le contrôle média utilise Windows Media Session via WinRT. L’icône et la surveillance démarrent sans attendre la session; les commandes média deviennent disponibles lorsque Spotify la publie.
 - Le compagnon reste accessible depuis la zone de notification, sans terminal ouvert.
 
 ## Journaux

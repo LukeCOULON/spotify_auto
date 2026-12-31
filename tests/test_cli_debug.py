@@ -26,7 +26,7 @@ class CliDebugTests(unittest.TestCase):
             mock.patch("sys.argv", ["cli.py", "stop"]),
             mock.patch.object(cli, "current_running_pid", side_effect=[1234, None]) as get_pid,
             mock.patch.object(cli.os, "kill") as kill,
-            mock.patch.object(cli.subprocess, "run"),
+            mock.patch.object(cli.subprocess, "run") as run_subprocess,
             contextlib.redirect_stdout(output),
         ):
             result = cli.main()
@@ -36,6 +36,12 @@ class CliDebugTests(unittest.TestCase):
         self.assertEqual(get_pid.call_count, 2)
         if os.name != "nt":
             kill.assert_called_once_with(1234, cli.signal.SIGTERM)
+        else:
+            run_subprocess.assert_called_once()
+            self.assertEqual(
+                run_subprocess.call_args.kwargs["creationflags"],
+                getattr(cli.subprocess, "CREATE_NO_WINDOW", 0),
+            )
 
     def test_debug_reports_missing_dependencies_and_invalid_config(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

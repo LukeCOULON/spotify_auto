@@ -200,7 +200,7 @@ The menu requires `psutil`, which is installed automatically by the installers a
 - Quitting the companion does not close Spotify.
 - Playback status and track details depend on metadata provided by Spotify.
 - On Linux, media control uses MPRIS through `playerctl`.
-- On Windows, media control uses the Windows Media Session API through WinRT.
+- On Windows, media control uses the Windows Media Session API through WinRT. The tray and monitoring start without waiting for a session; media controls become available when Spotify publishes one.
 - The companion remains accessible from the system tray without an open terminal.
 
 ## Logs

@@ -15,6 +15,7 @@ def git(*args, timeout=20):
         capture_output=True,
         text=True,
         timeout=timeout,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
 
 
